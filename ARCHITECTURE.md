@@ -63,6 +63,18 @@ Every extractor returns:
 4. Add the tree-sitter package to `pyproject.toml` dependencies.
 5. Add a fixture file to `tests/fixtures/` and tests to `tests/test_languages.py`.
 
+## Log analysis (feat/log-analysis)
+
+`graphify/log_analysis.py` adds a tree-sitter-free path for `.log/.conf/.cfg/.status/.csv`
+and extensionless Linux dumps (`/proc`, `/sys`). It is self-contained (no graphify
+imports) and ships four parsers (syslog, JSON-per-line, EdgeIPS `status.log` telemetry,
+CSV), a Linux path-semantics tagger, UTC timestamp normalisation, and — new to graphify —
+cross-file `temporal_correlation` edges that link events in different logs within a ±5s
+window. Log files classify as `FileType.CODE` (deterministic `extract()` path) but their
+nodes carry `file_type="log"` plus `entity_type / timestamp / path_semantics` metadata.
+`extract()` runs `correlate_temporal()` over all timestamped nodes after symbol resolution.
+See `INTEGRATION_PLAN.md` for the RDQA-Analysis integration design.
+
 ## Security
 
 All external input passes through `graphify/security.py` before use:

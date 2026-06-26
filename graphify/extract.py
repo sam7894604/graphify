@@ -13,6 +13,12 @@ from typing import Any, Callable
 from .cache import load_cached, save_cached
 from .mcp_ingest import extract_mcp_config, is_mcp_config_path
 from .manifest_ingest import extract_package_manifest, is_package_manifest_path
+from .log_analysis import (  # noqa: F401
+    LOG_EXTENSIONS_DEFAULT,
+    correlate_temporal,
+    extract_log,
+    is_log_file,
+)
 
 # --- migrated to graphify/extractors/ (see graphify/extractors/MIGRATION.md) ---
 from graphify.extractors.base import (  # noqa: F401
@@ -12284,6 +12290,12 @@ _DISPATCH: dict[str, Any] = {
     ".cshtml": extract_razor,
     ".cls": extract_apex,
     ".trigger": extract_apex,
+    # Log / config / telemetry — deterministic line/record parsers (no AST).
+    ".log": extract_log,
+    ".conf": extract_log,
+    ".cfg": extract_log,
+    ".status": extract_log,
+    ".csv": extract_log,
 }
 
 
@@ -12301,7 +12313,14 @@ def _get_extractor(path: Path) -> Any | None:
     # (#1377). apm.yml would otherwise be a .yml document handled by the LLM.
     if is_package_manifest_path(path):
         return extract_package_manifest
-    return _DISPATCH.get(path.suffix)
+    direct = _DISPATCH.get(path.suffix)
+    if direct is not None:
+        return direct
+    # Content/path-semantic fallback for extensionless Linux dumps
+    # (/proc/meminfo, /sys/..., a flattened status file with no suffix).
+    if path.suffix == "" and is_log_file(path):
+        return extract_log
+    return None
 
 
 def _extract_single_file(args: tuple) -> tuple[int, dict]:
@@ -12492,7 +12511,15 @@ def extract(
             value of GRAPHIFY_MAX_WORKERS if set), bounded by len(uncached_work).
     """
     paths = [Path(p) for p in paths]
-    _check_tree_sitter_version()
+    # Log/telemetry files are parsed without tree-sitter, so a pure-log corpus
+    # must not be blocked by a missing AST toolchain (#log-analysis). Only demand
+    # tree-sitter when at least one path routes to a tree-sitter-backed extractor.
+    _NON_TS = {extract_log}
+    if any(
+        (ex := _get_extractor(Path(p))) is not None and ex not in _NON_TS
+        for p in paths
+    ):
+        _check_tree_sitter_version()
     _raise_recursion_limit()
     # Workspace package manifests/globs can change during watch or repeated extraction.
     _WORKSPACE_PACKAGE_CACHE.clear()
@@ -12561,6 +12588,20 @@ def extract(
         all_raw_calls.extend(result.get("raw_calls", []))
 
     _augment_symbol_resolution_edges(paths, all_nodes, all_edges, root)
+
+    # Cross-file temporal correlation: link log events in different files that
+    # fired within the correlation window. This is the time dimension graphify
+    # lacked — run only when timestamped log nodes exist so non-log corpora pay
+    # nothing. Window is configurable via GRAPHIFY_TEMPORAL_WINDOW_S (#log-analysis).
+    if any(
+        isinstance(n, dict) and isinstance(n.get("epoch"), (int, float))
+        for n in all_nodes
+    ):
+        try:
+            window = float(os.environ.get("GRAPHIFY_TEMPORAL_WINDOW_S", "5"))
+        except ValueError:
+            window = 5.0
+        all_edges.extend(correlate_temporal(all_nodes, window_seconds=window))
 
     # Remap file node IDs from absolute-path-derived to the canonical
     # {parent_dir}_{stem} spec form so (a) graph.json edge endpoints are stable

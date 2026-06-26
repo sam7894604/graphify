@@ -28,6 +28,11 @@ class FileType(str, Enum):
 _MANIFEST_PATH = str(out_path("manifest.json"))
 
 CODE_EXTENSIONS = {'.py', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.ejs', '.ets', '.go', '.rs', '.java', '.groovy', '.gradle', '.cpp', '.cc', '.cxx', '.c', '.h', '.hpp', '.cu', '.cuh', '.rb', '.swift', '.kt', '.kts', '.cs', '.scala', '.php', '.lua', '.luau', '.toc', '.zig', '.ps1', '.psm1', '.psd1', '.ex', '.exs', '.m', '.mm', '.jl', '.vue', '.svelte', '.astro', '.dart', '.v', '.sv', '.svh', '.sql', '.r', '.f', '.F', '.f90', '.F90', '.f95', '.F95', '.f03', '.F03', '.f08', '.F08', '.pas', '.pp', '.dpr', '.dpk', '.lpr', '.inc', '.dfm', '.lfm', '.lpk', '.sh', '.bash', '.json', '.tf', '.tfvars', '.hcl', '.dm', '.dme', '.dmi', '.dmm', '.dmf', '.sln', '.slnx', '.csproj', '.fsproj', '.vbproj', '.xaml', '.razor', '.cshtml', '.cls', '.trigger'}
+# Log / config / telemetry files get deterministic (non-LLM) parsing via
+# graphify.log_analysis. They are classified as CODE so they route through the
+# AST-style extract() dispatch rather than the LLM document path — the node's
+# own file_type="log" attribute carries the real semantics (#log-analysis).
+LOG_EXTENSIONS = {'.log', '.conf', '.cfg', '.status', '.csv'}
 DOC_EXTENSIONS = {'.md', '.mdx', '.qmd', '.txt', '.rst', '.html', '.yaml', '.yml'}
 PAPER_EXTENSIONS = {'.pdf'}
 IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'}
@@ -383,6 +388,22 @@ def _shebang_file_type(path: Path) -> FileType | None:
     return None
 
 
+def _looks_like_log(path: Path) -> bool:
+    """True if an extensionless file is a Linux state/log dump.
+
+    Two signals: (1) the path carries a known Linux semantics domain
+    (/proc, /sys, /var/log, /etc, …); (2) the content sniffs as a known log
+    format (syslog / jsonl / status_log / csv). Either is sufficient.
+    """
+    try:
+        from graphify.log_analysis import sniff_log_format, tag_path_semantics
+        if tag_path_semantics(path) != "unknown":
+            return True
+        return sniff_log_format(path) is not None
+    except Exception:
+        return False
+
+
 def classify_file(path: Path) -> FileType | None:
     # Package manifests (apm.yml, pyproject.toml, go.mod, pom.xml) are parsed
     # deterministically, so route them to the AST path (CODE) rather than the LLM
@@ -396,7 +417,16 @@ def classify_file(path: Path) -> FileType | None:
         return FileType.CODE
     ext = path.suffix.lower()
     if not ext:
-        return _shebang_file_type(path)
+        # Extensionless file: a shebang means code; otherwise a Linux path under
+        # /proc, /sys, /var/log (or log-shaped content) means a log dump.
+        st = _shebang_file_type(path)
+        if st is not None:
+            return st
+        if _looks_like_log(path):
+            return FileType.CODE
+        return None
+    if ext in LOG_EXTENSIONS:
+        return FileType.CODE
     if ext in CODE_EXTENSIONS:
         return FileType.CODE
     if ext in PAPER_EXTENSIONS:

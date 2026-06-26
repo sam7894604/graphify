@@ -1,0 +1,7 @@
+[
+ {"type":"cpu","timestamp":"2026-05-21T12:03:14Z","usage":47.0,"temp":52},
+ {"type":"sensor","timestamp":"2026-05-21T12:03:15Z","name":"VIN_2","voltage":10.9,"alarm":1},
+ {"type":"nvme","timestamp":"2026-05-21T12:03:15Z","node_errors":12,"media_errors":3},
+ {"type":"mem","timestamp":"2026-05-21T12:03:16Z","used_pct":98.4,"swap_used":512},
+ {"type":"device","timestamp":"2026-05-21T12:03:48Z","throughput":0.0,"connection_usage":0}
+]

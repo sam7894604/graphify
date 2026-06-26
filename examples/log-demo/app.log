@@ -1,0 +1,4 @@
+{"timestamp":"2026-05-21T12:03:14.200Z","level":"warn","service":"psu-monitor","msg":"module 2 vin sag detected","module":2}
+{"timestamp":"2026-05-21T12:03:15.050Z","level":"error","service":"storage","msg":"nvme0 command timeout","node":"/dev/nvme0n1"}
+{"timestamp":"2026-05-21T12:03:16.400Z","level":"error","service":"dataplane","msg":"engine killed, restarting"}
+{"timestamp":"2026-05-21T12:03:50.000Z","level":"info","service":"supervisor","msg":"system back online"}
